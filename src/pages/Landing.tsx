@@ -205,8 +205,10 @@ const Landing = () => {
   const [gameMode, setGameMode] = useState<'judge' | 'voting' | 'forgery' | 'duel'>('judge');
   const [hostRooms, setHostRooms] = useState<Room[]>([]);
   const { owned: ownedModes, loading: ownedModesLoading, refetch: refetchOwnedModes } = usePurchasedGameModes(user?.id);
-  const { currentCount, maxLimit, remaining } = useGenerationLimit(user?.id);
+  const { currentCount, maxLimit, remaining, refetch: refetchGenerationLimit } = useGenerationLimit(user?.id);
   const [purchasing, setPurchasing] = useState(false);
+  const [promoCode, setPromoCode] = useState('');
+  const [redeemingCode, setRedeemingCode] = useState(false);
 
   const ALL_MODES: GameMode[] = ['judge', 'voting', 'forgery', 'duel'];
   const allModesOwned = ALL_MODES.every((m) => ownedModes.has(m));
@@ -232,6 +234,38 @@ const Landing = () => {
         variant: "destructive",
       });
       setPurchasing(false);
+    }
+  };
+
+  const redeemPromoCode = async () => {
+    if (!user) {
+      toast({
+        title: "Please log in first",
+        description: "You need to be signed in to redeem a code.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!promoCode.trim()) return;
+    setRedeemingCode(true);
+    try {
+      const { error } = await supabase.rpc('redeem_promo_code', {
+        p_host_id: user.id,
+        p_code: promoCode.trim(),
+      });
+      if (error) throw error;
+      toast({ title: "Code redeemed!", description: "Your free access is unlocked. Enjoy!" });
+      setPromoCode('');
+      refetchOwnedModes();
+      refetchGenerationLimit();
+    } catch (err) {
+      toast({
+        title: "Couldn't redeem code",
+        description: getUserFriendlyErrorMessage(err),
+        variant: "destructive",
+      });
+    } finally {
+      setRedeemingCode(false);
     }
   };
 
@@ -917,6 +951,28 @@ const Landing = () => {
                     Buy 1,000 more – $5
                   </Button>
                 )}
+              </div>
+            )}
+
+            {user && !allModesOwned && (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Input
+                  value={promoCode}
+                  onChange={(e) => setPromoCode(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && redeemPromoCode()}
+                  placeholder="Have a free access code?"
+                  className="flex-1 min-w-[10rem] h-8 font-retro text-sm"
+                  disabled={redeemingCode}
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={redeemingCode || !promoCode.trim()}
+                  onClick={redeemPromoCode}
+                >
+                  {redeemingCode && <Loader2 className="w-3 h-3 mr-1 animate-spin" />}
+                  Redeem
+                </Button>
               </div>
             )}
 
