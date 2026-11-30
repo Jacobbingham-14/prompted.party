@@ -11,3 +11,7 @@ npm-debug.log*
 supabase/.temp/
 supabase/.branches/
 .vercel
+
+# Playwright output
+e2e/report/
+e2e/results/
