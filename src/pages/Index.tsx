@@ -31,7 +31,7 @@ import { buildDuelImagePrompt } from '@/lib/duelPrompt';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { validatePlayerName } from '@/lib/validation';
+import { escapeLikePattern, validatePlayerName } from '@/lib/validation';
 import { getUserFriendlyErrorMessage, logErrorInDev } from '@/lib/errorUtils';
 import { generateRoomCode } from '@/lib/roomCode';
 import {
@@ -1291,7 +1291,7 @@ const Index = () => {
       .from('players')
       .select('*')
       .eq('room_id', roomData.id)
-      .ilike('name', safeName)
+      .ilike('name', escapeLikePattern(safeName))
       .maybeSingle();
 
     let playerData;
@@ -1315,11 +1315,26 @@ const Index = () => {
       }
       
       // Create new player
-      const { data: newPlayer, error } = await supabase
+      let { data: newPlayer, error } = await supabase
         .from('players')
         .insert({ room_id: roomData.id, name: safeName })
         .select()
         .single();
+
+      // Name taken a moment ago (simultaneous join, BUG-010): same as
+      // rejoining by name, take that seat.
+      if (error?.code === '23505') {
+        const { data: taken } = await supabase
+          .from('players')
+          .select('*')
+          .eq('room_id', roomData.id)
+          .ilike('name', escapeLikePattern(safeName))
+          .maybeSingle();
+        if (taken) {
+          newPlayer = taken;
+          error = null;
+        }
+      }
 
       if (error || !newPlayer) {
         logErrorInDev('Error creating player', error);

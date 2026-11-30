@@ -15,6 +15,13 @@ export const playerNameSchema = z
   );
 
 /**
+ * Escapes LIKE/ILIKE wildcards (`%`, `_`) and the escape character itself,
+ * so `.ilike('name', escapeLikePattern(name))` is an exact case-insensitive
+ * match. `_` is a valid name character; unescaped, "B_b" matched "Bob".
+ */
+export const escapeLikePattern = (value: string): string => value.replace(/[\\%_]/g, '\\$&');
+
+/**
  * Validates a player name and returns the sanitized value
  * Throws ZodError with user-friendly message if validation fails
  */

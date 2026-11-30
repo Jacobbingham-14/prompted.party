@@ -302,6 +302,9 @@ test.describe('chaos: simultaneous actions', () => {
     await Promise.all([a, b].map((s) => s.page.getByRole('button', { name: /Enter the gallery/ }).click()));
     await a.page.waitForTimeout(3000);
     expect((await getPlayers(game.roomId)).filter((p) => p.name.toLowerCase() === 'twin')).toHaveLength(1);
+    // The losing insert gets a 409 (unique name), which the app turns into a
+    // rejoin. Chromium logs the 409 itself; that one line is expected here.
+    game.problems = game.problems.filter((x) => !(x.who.startsWith('Twin') && /status of 409/.test(x.text)));
     await a.context.close();
     await b.context.close();
   });

@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
-import { validatePlayerName } from '@/lib/validation';
+import { escapeLikePattern, validatePlayerName } from '@/lib/validation';
 import { getUserFriendlyErrorMessage, logErrorInDev } from '@/lib/errorUtils';
 
 export default function Join() {
@@ -83,7 +83,7 @@ export default function Join() {
         .from('players')
         .select('*')
         .eq('room_id', room.id)
-        .ilike('name', validatedName)
+        .ilike('name', escapeLikePattern(validatedName))
         .maybeSingle();
 
       let player = existingPlayer;
@@ -101,17 +101,22 @@ export default function Join() {
 
         if (error) {
           if ((error as { code?: string }).code === '23505') {
-            toast({
-              title: 'Name taken',
-              description: 'Someone in this room is already using that name. Try another.',
-              variant: 'destructive',
-            });
-            setIsJoining(false);
-            return;
+            // Someone took this name a moment ago (simultaneous join, BUG-010).
+            // Same as rejoining by name: take that seat.
+            const { data: taken } = await supabase
+              .from('players')
+              .select('*')
+              .eq('room_id', room.id)
+              .ilike('name', escapeLikePattern(validatedName))
+              .maybeSingle();
+            if (!taken) throw error;
+            player = taken;
+          } else {
+            throw error;
           }
-          throw error;
+        } else {
+          player = created;
         }
-        player = created;
       }
 
       // Store game session (matching Index.tsx format)
