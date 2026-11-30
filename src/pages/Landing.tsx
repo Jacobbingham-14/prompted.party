@@ -1022,7 +1022,7 @@ const Landing = () => {
                         {m.badge && (
                           <Badge className="bg-primary text-primary-foreground">{m.badge}</Badge>
                         )}
-                        {allModesOwned ? (
+                        {ownedModes.has(m.id) ? (
                           <Badge variant="secondary" className="ml-auto rounded-none">Owned</Badge>
                         ) : (
                           <Badge variant="outline" className="ml-auto gap-1 rounded-none border-ink">
@@ -1054,7 +1054,9 @@ const Landing = () => {
                 <Button className="flex-1" size="lg" disabled>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" /> Checking access...
                 </Button>
-              ) : allModesOwned ? (
+              ) : ownedModes.has(gameMode) ? (
+                // Per mode, not all-or-nothing: free-access codes can unlock a
+                // subset of modes (e.g. Judge + Voting).
                 <Button
                   onClick={() => handleCreateRoom(gameMode)}
                   className="flex-1"
