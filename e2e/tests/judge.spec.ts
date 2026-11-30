@@ -31,3 +31,24 @@ test.describe('Judge mode — full game', () => {
     expect(await currentJudge(game)).toBe(r1.judge);
   });
 });
+
+test('BUG-011/BUG-021: judges rotate in join order and the scoreboard names the real next judge', async ({ newGame }) => {
+  test.setTimeout(300_000);
+  const game = newGame('judge');
+  await game.createRoom();
+  const names = ['Ava', 'Ben', 'Cy', 'Dee'];
+  for (const name of names) await game.join(name);
+  await startGame(game);
+
+  const judges: string[] = [];
+  let announced: string | null = null;
+  for (let n = 1; n <= names.length; n++) {
+    const r = await playJudgeRound(game, n, { checkPlayersSeeWinner: false });
+    judges.push(r.judge.name);
+    if (announced) expect(r.judge.name, `round ${n} judge matches the scoreboard announcement`).toBe(announced);
+    const line = await game.host.page.getByText(/^Next Judge: /).innerText();
+    announced = line.replace('Next Judge: ', '').trim();
+    if (n < names.length) await game.host.page.getByRole('button', { name: 'Next Round' }).click();
+  }
+  expect(judges, 'each player judges once, in join order').toEqual(names);
+});

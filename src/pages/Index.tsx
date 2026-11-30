@@ -897,7 +897,14 @@ const Index = () => {
 
   const fetchPlayers = async () => {
     if (!roomId) return;
-    const { data } = await supabase.from('players').select('*').eq('room_id', roomId);
+    // Join order: judge rotation walks this list, so it must be stable
+    // (unordered rows come back in heap order, which updates reshuffle; BUG-011).
+    const { data } = await supabase
+      .from('players')
+      .select('*')
+      .eq('room_id', roomId)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true });
     if (data) setPlayers(data);
   };
 
@@ -1567,6 +1574,15 @@ const Index = () => {
     setGameState('winner-reveal');
   });
 
+  // Judges rotate through players in join order. Used both to start the next
+  // round and to announce it on the scoreboard (BUG-021: the scoreboard used
+  // to name the round winner instead).
+  const nextJudgeAfter = (judgeId: string | null | undefined): Player | undefined => {
+    if (players.length === 0) return undefined;
+    const currentJudgeIndex = players.findIndex(p => p.id === judgeId);
+    return players[(currentJudgeIndex + 1) % players.length];
+  };
+
   const handleNextRound = () => withGuard('nextRound', async () => {
     if (!isHost || !roomId || !currentRound || !user || !room) return;
 
@@ -1575,9 +1591,8 @@ const Index = () => {
     // Branch based on game mode
     if (room.game_mode === 'judge') {
       // JUDGE MODE: Rotate judge
-      const currentJudgeIndex = players.findIndex(p => p.id === currentRound.judge_id);
-      const nextJudgeIndex = (currentJudgeIndex + 1) % players.length;
-      const nextJudge = players[nextJudgeIndex];
+      const nextJudge = nextJudgeAfter(currentRound.judge_id);
+      if (!nextJudge) return;
 
       const { error: judgeError } = await supabase.rpc('set_round_judge', {
         p_room_id: roomId,
@@ -3043,7 +3058,7 @@ const Index = () => {
     
     const winningSubmission = submissions.find(s => s.is_winner);
     const winner = winningSubmission ? players.find(p => p.id === winningSubmission.player_id) : null;
-    const nextJudge = winner || players[0];
+    const nextJudge = nextJudgeAfter(currentRound.judge_id);
     
     return (
       <Scoreboard
