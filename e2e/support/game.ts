@@ -71,6 +71,16 @@ export class Game {
           },
         });
       }
+      // Mirror the real function's input validation (generate-image/index.ts).
+      const body = route.request().postDataJSON() ?? {};
+      if (typeof body.prompt !== 'string' || !body.prompt || body.prompt.length > 500) {
+        return route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify({ error: 'Prompt must be 1-500 characters' }),
+        });
+      }
       const url = placeholderImageUrl(this.imageCounter++);
       await route.fulfill({
         status: 200,
@@ -81,7 +91,7 @@ export class Game {
     });
   }
 
-  private async newSeat(name: string, init?: (context: BrowserContext) => Promise<void>): Promise<Seat> {
+  async newSeat(name: string, init?: (context: BrowserContext) => Promise<void>): Promise<Seat> {
     const context = await this.browser.newContext();
     await this.fakeImageGeneration(context);
     if (init) await init(context);
@@ -137,6 +147,10 @@ export class Game {
 
   /** Player generates a (fake) image for their prompt and submits it. */
   async submitImage(seat: Seat, prompt = 'a cat wearing a tiny hat') {
+    // The assigned prompt opens in a dialog first.
+    const accept = seat.page.getByRole('button', { name: 'Accept the commission' });
+    await expect(accept).toBeVisible({ timeout: STEP_TIMEOUT });
+    await accept.click();
     const box = seat.page.getByPlaceholder('Describe what you want to create...');
     await expect(box).toBeVisible({ timeout: STEP_TIMEOUT });
     await box.fill(prompt);
