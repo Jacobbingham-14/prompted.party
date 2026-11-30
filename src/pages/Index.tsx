@@ -1513,8 +1513,23 @@ const Index = () => {
     if (!currentRound) return;
 
     console.log('[Host] Selecting winner:', submissionId);
-    const submission = submissions.find(s => s.id === submissionId);
-    if (!submission) return;
+    // This runs from the host's broadcast listener, whose closure can hold an
+    // empty/stale `submissions` list (e.g. the host refreshed during judging),
+    // so fall back to the database instead of silently dropping the pick.
+    let submission: Pick<Submission, 'id' | 'player_id'> | undefined = submissions.find(s => s.id === submissionId);
+    if (!submission) {
+      const { data } = await supabase
+        .from('submissions')
+        .select('id, player_id')
+        .eq('id', submissionId)
+        .eq('round_id', currentRound.id)
+        .maybeSingle();
+      submission = data ?? undefined;
+    }
+    if (!submission) {
+      console.warn('[Host] Winner pick for unknown submission ignored:', submissionId);
+      return;
+    }
 
     // Mark submission as winner
     await supabase.from('submissions').update({ is_winner: true }).eq('id', submissionId);
