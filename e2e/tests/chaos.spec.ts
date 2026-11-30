@@ -234,7 +234,14 @@ test.describe('chaos: refresh and rejoin', () => {
     await startGame(game);
     await playJudgeRound(game, 1, { checkPlayersSeeWinner: false });
     await game.host.page.reload();
-    await expect(game.host.page.getByRole('button', { name: /Next Round|Start Next Round/ })).toBeVisible();
+    // Back on the winner reveal (or straight to the scoreboard), then onward.
+    const cont = game.host.page.getByRole('button', { name: 'Continue to Scoreboard' });
+    const next = game.host.page.getByRole('button', { name: 'Next Round' });
+    await expect(cont.or(next)).toBeVisible();
+    if (await cont.isVisible()) await cont.click();
+    await next.click();
+    await waitForRound(game, 2);
+    await expect.poll(async () => (await getLatestRound(game.roomId))?.status).toBe('not_started');
   });
 
   test('BUG-005: host refreshing during judging still receives the judge pick', async ({ newGame }) => {

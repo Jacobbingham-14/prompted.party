@@ -622,6 +622,11 @@ const Index = () => {
       setGameState('forgery-reveal');
     } else if (currentRound.status === 'complete' && room?.game_mode === 'forgery') {
       setGameState('scoreboard');
+    } else if (currentRound.status === 'complete') {
+      // Judge/Voting round finished: players (and a host who refreshed) see the
+      // winner. Players' room rows don't include game_mode, so leave Forgery's
+      // own reveal flow and a host already on the scoreboard where they are.
+      setGameState(prev => (prev === 'scoreboard' || prev === 'forgery-reveal' ? prev : 'winner-reveal'));
     } else if (currentRound.status === 'duel-submitting') {
       fetchDuelMatchups(currentRound.id);
       fetchDuelSubmissions(currentRound.id);
@@ -635,7 +640,7 @@ const Index = () => {
       fetchPlayers();
       setGameState('scoreboard');
     }
-  }, [currentRound?.status]);
+  }, [currentRound?.status, room?.game_mode]);
 
   // Subscribe to prompt votes (voting mode only)
   useEffect(() => {
