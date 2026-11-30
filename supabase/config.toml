@@ -23,3 +23,8 @@ verify_jwt = false
 # authorizes via the Stripe Checkout Session instead.
 [functions.claim-checkout]
 verify_jwt = false
+
+# Called from the sign-in screen by people who don't have an account yet; the
+# function only creates an account for a valid free-access code.
+[functions.redeem-code-signup]
+verify_jwt = false

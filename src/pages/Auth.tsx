@@ -28,6 +28,7 @@ export default function Auth({ onAuthSuccess }: AuthProps) {
   const [view, setView] = useState<AuthView>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
+  const [accessCode, setAccessCode] = useState('');
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -103,6 +104,42 @@ export default function Auth({ onAuthSuccess }: AuthProps) {
     sendEmail();
   };
 
+  const handleRedeemAccessCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('redeem-code-signup', {
+        body: { email: email.trim(), code: accessCode.trim() },
+      });
+      if (error) {
+        // Non-2xx responses carry a friendly message in the JSON body.
+        let message = error.message;
+        try {
+          const body = await (error as { context?: Response }).context?.json();
+          if (body?.error) message = body.error;
+        } catch { /* keep the default message */ }
+        throw new Error(message);
+      }
+      if (data?.status === 'existing_account') {
+        toast({
+          title: 'You already have an account',
+          description: 'Sign in with the email we just sent, then enter your code on the host screen.',
+        });
+      } else {
+        toast({ title: 'Code accepted!', description: 'Check your email to sign in.' });
+      }
+      setAccessCode('');
+      await sendEmail();
+    } catch (error) {
+      toast({
+        title: "Couldn't use that code",
+        description: error instanceof Error ? error.message : 'Unknown error',
+        variant: 'destructive',
+      });
+      setLoading(false);
+    }
+  };
+
   const handleVerifyCode = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -136,6 +173,27 @@ export default function Auth({ onAuthSuccess }: AuthProps) {
           <Button onClick={() => navigate('/?mode=host')} className="w-full h-12 text-lg">
             Buy the game
           </Button>
+          <form onSubmit={handleRedeemAccessCode} className="space-y-3 border-t border-border pt-6">
+            <p className="text-sm text-muted-foreground">Have a free access code?</p>
+            <Input
+              value={accessCode}
+              onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
+              placeholder="Access code"
+              autoCapitalize="characters"
+              autoComplete="off"
+              maxLength={64}
+              required
+              className="h-12 text-lg text-center tracking-widest"
+            />
+            <Button
+              type="submit"
+              variant="outline"
+              className="w-full h-12 text-lg"
+              disabled={loading || !accessCode.trim()}
+            >
+              {loading ? 'Checking...' : 'Create my account'}
+            </Button>
+          </form>
           <div className="space-y-2">
             <button
               onClick={() => setView('email')}
@@ -212,6 +270,9 @@ export default function Auth({ onAuthSuccess }: AuthProps) {
           <h1 className="text-3xl font-bold text-foreground mb-2">Host Sign In</h1>
           <p className="text-muted-foreground">
             No password needed. Enter the email you bought the game with and we'll send you a sign-in link.
+          </p>
+          <p className="text-sm text-muted-foreground mt-2">
+            Got a free access code? Enter your email and we'll ask for it next.
           </p>
         </div>
 
