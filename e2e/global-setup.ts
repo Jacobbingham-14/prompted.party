@@ -1,4 +1,5 @@
 import { deflateSync } from 'node:zlib';
+import { chromium, type FullConfig } from '@playwright/test';
 import { admin, PLACEHOLDER_IMAGE_PATHS } from './support/admin';
 
 // Solid-colour PNGs that stand in for AI images. Tests fake the
@@ -47,7 +48,7 @@ function solidPng([r, g, b]: [number, number, number], size = 64): Buffer {
   ]);
 }
 
-export default async function globalSetup() {
+export default async function globalSetup(config: FullConfig) {
   for (let i = 0; i < PLACEHOLDER_IMAGE_PATHS.length; i++) {
     const { error } = await admin.storage
       .from('game-images')
@@ -62,5 +63,17 @@ export default async function globalSetup() {
       await admin.from('rooms').delete().eq('host_id', user.id);
       await admin.auth.admin.deleteUser(user.id);
     }
+  }
+
+  // Warm up the dev server: Vite compiles each page on first load, which can
+  // take longer than the 10s step budget and fail whichever test runs first.
+  const baseURL = config.projects[0]?.use?.baseURL;
+  if (baseURL) {
+    const browser = await chromium.launch();
+    const page = await browser.newPage();
+    for (const path of ['/', '/join', '/play', '/auth']) {
+      await page.goto(baseURL + path, { waitUntil: 'networkidle' }).catch(() => {});
+    }
+    await browser.close();
   }
 }

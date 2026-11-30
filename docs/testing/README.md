@@ -98,16 +98,17 @@ The free tier pauses idle projects after about a week. If the tests fail to conn
 
 ## Latest run
 
-2026-11-30, after fixes for BUG-001, 005, 023, 024, 025: **20 passed, 9 failed** (6.9 min). The run before those fixes had 13 passed and 16 failed.
+2026-11-30, after the second fix batch: **28 of 32 passed**. One full run was interrupted by a local network outage partway through; the affected tests were rerun individually and all passed.
 
-All four full-game tests (Judge 3p×2 + end, Judge 6p, Voting 4p×2 + end, Voting 3p) now pass end to end. Every remaining failure is an open bug in [BUGS.md](BUGS.md). None are test-harness problems:
+Every remaining failure is an open bug in [BUGS.md](BUGS.md):
 
 | Failing test | Bug |
 | --- | --- |
-| `BUG-002`, `BUG-004`: tie revotes | BUG-002, BUG-004 |
 | `BUG-007`: judge leaves during judging | BUG-007 |
 | `BUG-008`: host leaves | BUG-008 |
-| `BUG-009`, `BUG-010`: name wildcard, duplicate simultaneous join | BUG-009, BUG-010 |
-| `BUG-012`: refresh after submitting | BUG-012 |
 | emoji name on /join | BUG-026 |
 | image prompt over 500 characters | BUG-027 |
+
+History: 13/29 before any fixes → 20/29 after batch 1 → 28/32 after batch 2 (3 new tests added for BUG-011/021, BUG-022, BUG-028).
+
+If a run fails with `fetch failed` / `ENOTFOUND`, that's the machine's network, not the app: check that `node -e "fetch('https://mwgwzkswfyskwaazatmd.supabase.co')"` works, then rerun.
