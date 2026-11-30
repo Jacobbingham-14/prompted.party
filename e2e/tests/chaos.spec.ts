@@ -326,7 +326,15 @@ test.describe('chaos: ties and names', () => {
     for (const p of game.players) {
       await expect(p.page.getByText(prompts[2], { exact: true })).toHaveCount(0);
       await expect(p.page.getByText(prompts[3], { exact: true })).toHaveCount(0);
+      await expect(p.page.getByText(prompts[0], { exact: true })).toBeVisible();
     }
+    // Revote: prompt #1 wins 3-1 and the round moves on with it.
+    const revote: Record<string, number> = { Ava: 0, Ben: 0, Cy: 0, Dee: 1 };
+    for (const p of game.players) await p.page.getByText(prompts[revote[p.name]], { exact: true }).click();
+    await hostSeesAllPromptVotes(game);
+    await game.host.page.getByRole('button', { name: 'Complete Voting' }).click();
+    await expect.poll(async () => (await getLatestRound(game.roomId))?.status).toBe('submitting');
+    expect((await getLatestRound(game.roomId))!.prompt).toBe(prompts[0]);
   });
 
   test('BUG-004: a tied image vote re-presents only the tied images', async ({ newGame }) => {
@@ -343,6 +351,27 @@ test.describe('chaos: ties and names', () => {
     await expect
       .poll(async () => ((await getLatestRound(game.roomId))!.presentation_order ?? []).length, { timeout: STEP_TIMEOUT })
       .toBe(2);
+
+    // Revote: players get exactly the two tied lots; Cy wins it.
+    await game.host.page.getByRole('button', { name: 'Open bidding' }).click();
+    await expect.poll(async () => (await getLatestRound(game.roomId))?.status).toBe('image-voting');
+    const live = (await getLatestRound(game.roomId))!;
+    const subs = await submissionsFor(live.id);
+    const players = await getPlayers(game.roomId);
+    const lotOf = (name: string) => {
+      const pid = players.find((p) => p.name === name)!.id;
+      return String(live.presentation_order!.indexOf(subs.find((s) => s.player_id === pid)!.id) + 1);
+    };
+    for (const p of game.players) {
+      await expect(p.page.getByRole('button', { name: /^\d+$/ })).toHaveCount(2);
+    }
+    for (const [v, t] of [['Ava', 'Cy'], ['Ben', 'Cy'], ['Cy', 'Dee'], ['Dee', 'Cy']]) {
+      await game.seat(v).page.getByRole('button', { name: lotOf(t), exact: true }).click();
+      await expect(game.seat(v).page.getByText(/Bid placed on Lot/)).toBeVisible();
+    }
+    await game.host.page.getByRole('button', { name: 'Bring down the gavel' }).click();
+    await expect(game.host.page.getByRole('button', { name: 'Continue to Scoreboard' })).toBeVisible();
+    expect((await scoresByName(game)).Cy).toBe(1);
   });
 
   test('BUG-009: a name with "_" does not take over another player\'s seat', async ({ newGame }) => {

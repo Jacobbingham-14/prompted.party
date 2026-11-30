@@ -179,7 +179,7 @@ const Index = () => {
   const [currentImageVote, setCurrentImageVote] = useState<string | null>(null);
   const [presentationIndex, setPresentationIndex] = useState(0);
   const [isRevoting, setIsRevoting] = useState(false);
-  const [tiedPrompts, setTiedPrompts] = useState<string[]>([]);
+  const [, setTiedPrompts] = useState<string[]>([]);
   const [isRevotingImages, setIsRevotingImages] = useState(false);
   const [tiedImageIds, setTiedImageIds] = useState<string[]>([]);
   const [showNoVotesAlert, setShowNoVotesAlert] = useState(false);
@@ -672,6 +672,17 @@ const Index = () => {
       supabase.removeChannel(channel);
     };
   }, [currentRound?.id, room?.game_mode]);
+
+  // A revote (tie) rewrites the options on the round row and clears the
+  // votes; drop each player's highlighted choice so they know to vote again.
+  const promptOptionsKey = (currentRound?.selected_prompts || []).join('\u0000');
+  const imageLotsKey = (currentRound?.presentation_order || []).join(',');
+  useEffect(() => {
+    setCurrentPromptVote(null);
+  }, [currentRound?.id, promptOptionsKey]);
+  useEffect(() => {
+    setCurrentImageVote(null);
+  }, [currentRound?.id, imageLotsKey]);
 
   // Subscribe to image votes (voting mode only)
   useEffect(() => {
@@ -2335,36 +2346,55 @@ const Index = () => {
         voteCounts[vote.prompt_text] = (voteCounts[vote.prompt_text] || 0) + 1;
       });
       
-      const maxVotes = Math.max(...Object.values(voteCounts));
-      const winners = Object.keys(voteCounts).filter(p => voteCounts[p] === maxVotes);
-      
+      const offeredPrompts = currentRound.selected_prompts || [];
+      const counts = Object.values(voteCounts);
+      // Nobody voted: treat every offered prompt as tied (BUG-003 used to
+      // produce an empty prompt here).
+      const maxVotes = counts.length > 0 ? Math.max(...counts) : 0;
+      const winners = counts.length > 0
+        ? Object.keys(voteCounts).filter(p => voteCounts[p] === maxVotes)
+        : offeredPrompts;
+
+      // A revote narrows selected_prompts below the usual 4, which also
+      // survives a host refresh (isRevoting is only local state).
+      const alreadyRevoting = isRevoting || offeredPrompts.length < 4;
+
       // Check for tie
-      if (winners.length > 1 && !isRevoting) {
-        // Initiate revote
-        setIsRevoting(true);
-        setTiedPrompts(winners);
-        
-        // Clear existing votes
-        await supabase
+      if (counts.length > 0 && winners.length > 1 && !alreadyRevoting) {
+        // Initiate revote. Players only see what's on the round row, so
+        // narrow selected_prompts to the tied prompts there, then clear votes.
+        const revoteDeadline = deadlineFor('prompt-voting');
+        const { error: narrowError } = await supabase
+          .from('rounds')
+          .update({ selected_prompts: winners, deadline_at: revoteDeadline })
+          .eq('id', currentRound.id);
+        if (narrowError) throw narrowError;
+
+        const { error: clearError } = await supabase
           .from('prompt_votes')
           .delete()
           .eq('round_id', currentRound.id);
-          
+        if (clearError) throw clearError;
+
+        setIsRevoting(true);
+        setTiedPrompts(winners);
         setPromptVotes([]);
         setCurrentPromptVote(null);
-        
+        setCurrentRound(prev => (prev ? { ...prev, selected_prompts: winners, deadline_at: revoteDeadline } : prev));
+
         toast({
           title: 'Tie!',
           description: 'Revoting with tied prompts...'
         });
         return;
       }
-      
-      // We have a winner (or still tied after revote)
+
+      // We have a winner (or still tied after revote, or no votes): pick one
       const winningPrompt = winners[Math.floor(Math.random() * winners.length)];
-      
+      if (!winningPrompt) throw new Error('No prompts to choose from');
+
       // Update round with winning prompt
-      await supabase
+      const { error: winnerError } = await supabase
         .from('rounds')
         .update({
           prompt: winningPrompt,
@@ -2372,7 +2402,8 @@ const Index = () => {
           deadline_at: deadlineFor('submitting')
         })
         .eq('id', currentRound.id);
-        
+      if (winnerError) throw winnerError;
+
       setGameState('submitting');
       setIsRevoting(false);
       setTiedPrompts([]);
@@ -2387,27 +2418,34 @@ const Index = () => {
     }
   });
 
-  const handleStartPresentation = () => withGuard('startPresentation', async () => {
+  // `onlyIds` lets the tie-breaker pass the tied images directly: right after
+  // setTiedImageIds() this closure still sees the old (empty) state, which is
+  // why revotes used to re-present every image (BUG-004). When used as a click
+  // handler the argument is an event, so only accept an actual array.
+  const handleStartPresentation = (onlyIds?: unknown) => withGuard('startPresentation', async () => {
     if (!isHost || !currentRound?.id) return;
-    
+
     try {
       // Determine which submissions to present
-      const submissionsToPresent = tiedImageIds.length > 0
-        ? submissions.filter(s => tiedImageIds.includes(s.id))
+      const idsToPresent = Array.isArray(onlyIds) ? (onlyIds as string[]) : tiedImageIds;
+      const submissionsToPresent = idsToPresent.length > 0
+        ? submissions.filter(s => idsToPresent.includes(s.id))
         : submissions;
       
       // Randomize submission order
       const shuffled = [...submissionsToPresent].sort(() => 0.5 - Math.random());
       const presentationOrder = shuffled.map(s => s.id);
       
-      // Update round with presentation order and status
-      await supabase
+      // Update round with presentation order and status. Players read the
+      // order from here, so during a tie-breaker they only get the tied lots.
+      const { error: presentError } = await supabase
         .from('rounds')
         .update({ 
           status: 'presenting',
           presentation_order: presentationOrder
         })
         .eq('id', currentRound.id);
+      if (presentError) throw presentError;
         
       setSubmissions(shuffled);
       setPresentationIndex(0);
@@ -2523,7 +2561,7 @@ const Index = () => {
         
         // Return to presenting state with only tied images
         setPresentationIndex(0);
-        await handleStartPresentation();
+        await handleStartPresentation(winnerIds);
         return;
       }
       
@@ -2685,7 +2723,8 @@ const Index = () => {
   }
 
   if (gameState === 'prompt-voting' && currentRound) {
-    const prompts = isRevoting ? tiedPrompts : (currentRound.selected_prompts || []);
+    // Narrowed to the tied prompts on the round row during a revote.
+    const prompts = currentRound.selected_prompts || [];
     
     // Safety check: if no prompts, show error to host
     if (prompts.length === 0 && isHost) {
@@ -2719,7 +2758,7 @@ const Index = () => {
         </>
       );
     }
-    return <PromptVoting roundNumber={currentRound.round_number} prompts={prompts} currentVote={currentPromptVote} voteCounts={calculatePromptVoteCounts()} onVote={handlePromptVote} totalPlayers={players.length} votedPlayers={promptVotes.length} deadlineAt={currentRound.deadline_at} />;
+    return <PromptVoting roundNumber={currentRound.round_number} prompts={prompts} currentVote={currentPromptVote ?? promptVotes.find(v => v.player_id === playerId)?.prompt_text ?? null} voteCounts={calculatePromptVoteCounts()} onVote={handlePromptVote} totalPlayers={players.length} votedPlayers={promptVotes.length} deadlineAt={currentRound.deadline_at} />;
   }
 
   if (gameState === 'presenting' && currentRound) {
@@ -2765,7 +2804,7 @@ const Index = () => {
         </>
       );
     }
-    return <ImageVoting submissions={submissions} currentVote={currentImageVote} votes={imageVotes} players={players} currentPlayerId={playerId} onVote={handleImageVote} presentationOrder={currentRound.presentation_order || []} tiedImageIds={tiedImageIds} deadlineAt={currentRound.deadline_at} />;
+    return <ImageVoting submissions={submissions} currentVote={currentImageVote ?? imageVotes.find(v => v.voter_id === playerId)?.submission_id ?? null} votes={imageVotes} players={players} currentPlayerId={playerId} onVote={handleImageVote} presentationOrder={currentRound.presentation_order || []} tiedImageIds={tiedImageIds} deadlineAt={currentRound.deadline_at} />;
   }
 
   if (gameState === 'round-start' && currentRound) {
