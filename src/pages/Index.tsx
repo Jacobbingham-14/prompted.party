@@ -863,6 +863,18 @@ const Index = () => {
     };
   }, [roomId]);
 
+  // Leave /play when there's no game to show (e.g. after the host ends the
+  // game). Done in an effect: navigating during render makes React warn and
+  // can update the router mid-render.
+  const hasNoGameToShow =
+    !isInitializing &&
+    (gameState === 'home' || gameState === 'select-room') &&
+    !new URLSearchParams(window.location.search).get('code');
+  useEffect(() => {
+    if (hasNoGameToShow) navigate('/', { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasNoGameToShow]);
+
   const fetchPlayers = async () => {
     if (!roomId) return;
     const { data } = await supabase.from('players').select('*').eq('room_id', roomId);
@@ -2614,17 +2626,9 @@ const Index = () => {
     );
   }
 
-  // Only redirect if initialization is complete and no active game AND no code in URL
-  const redirectUrlParams = new URLSearchParams(window.location.search);
-  const redirectCodeFromUrl = redirectUrlParams.get('code');
-  
-  if (!isInitializing && gameState === 'home' && !redirectCodeFromUrl) {
-    navigate('/', { replace: true });
-    return null;
-  }
-
-  if (!isInitializing && gameState === 'select-room' && !redirectCodeFromUrl) {
-    navigate('/', { replace: true });
+  // No active game (and no join code in the URL): the effect above sends the
+  // browser home. Render nothing meanwhile.
+  if (hasNoGameToShow) {
     return null;
   }
 
