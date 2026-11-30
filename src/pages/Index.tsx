@@ -517,21 +517,30 @@ const Index = () => {
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'players', filter: `room_id=eq.${roomId}` },
         () => fetchPlayers()
       )
-      .subscribe();
+      // Changes made while the channel was still connecting are never
+      // delivered (BUG-028: a player joining right then was missing from the
+      // host lobby), so refetch once it's live.
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') fetchPlayers();
+      });
 
     const roomsChannel = supabase
       .channel('rooms-changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms', filter: `id=eq.${roomId}` }, 
         () => fetchRoom()
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') fetchRoom();
+      });
 
     const roundsChannel = supabase
       .channel('rounds-changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'rounds', filter: `room_id=eq.${roomId}` }, 
         () => fetchCurrentRound()
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') fetchCurrentRound();
+      });
 
     const submissionsChannel = supabase
       .channel('submissions-changes')

@@ -101,10 +101,14 @@ export class Game {
   }
 
   /** Creates a signed-in host, opens the mode picker and creates a room. */
-  async createRoom(modes: GameMode[] = ['judge', 'voting']) {
+  async createRoom(
+    modes: GameMode[] = ['judge', 'voting'],
+    hostInit?: (context: BrowserContext) => Promise<void>,
+  ) {
     this.testHost = await createHost(modes);
     const session = this.testHost.session;
     this.host = await this.newSeat('HOST', async (context) => {
+      if (hostInit) await hostInit(context);
       await context.addInitScript(
         ({ key, value }) => {
           if (!window.localStorage.getItem(key)) window.localStorage.setItem(key, value);

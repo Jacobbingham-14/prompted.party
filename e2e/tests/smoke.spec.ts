@@ -30,3 +30,23 @@ test.describe('smoke', () => {
     await expect(page.getByRole('button', { name: 'Create Voting Game' })).toBeVisible();
   });
 });
+
+test('BUG-028: host lobby shows a player who joins while realtime is still connecting', async ({ newGame }) => {
+  const game = newGame('judge');
+  // Hold the host's join of the players channel for 8s, so the first player
+  // joins before the host is subscribed (what happens on a slow connection).
+  await game.createRoom(['judge', 'voting'], async (context) => {
+    await context.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((message) => {
+        const text = String(message);
+        if (text.includes('"realtime:players-changes"') && text.includes('"phx_join"')) {
+          setTimeout(() => server.send(message), 8000);
+        } else {
+          server.send(message);
+        }
+      });
+    });
+  });
+  await game.join('Ava');
+});
