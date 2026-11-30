@@ -50,3 +50,31 @@ test('BUG-028: host lobby shows a player who joins while realtime is still conne
   });
   await game.join('Ava');
 });
+
+test('free-access link: a new tester is signed in with no email and can create a game', async ({ browser }) => {
+  const { admin } = await import('../support/admin');
+  const code = `E2E-${Date.now().toString(36).toUpperCase()}`;
+  const email = `e2e-host-link-${Date.now()}@example.com`;
+  await admin.from('promo_codes').insert({ code, credits: 10, game_modes: ['judge', 'voting'], max_uses: 1 });
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  try {
+    await page.goto(`/auth?code=${code}`);
+    await expect(page.getByRole('heading', { name: 'Free access' })).toBeVisible();
+    await expect(page.getByPlaceholder('Access code')).toHaveValue(code);
+    await page.getByPlaceholder('Email').fill(email);
+    await page.getByRole('button', { name: 'Start playing' }).click();
+    // Signed in and on the mode picker, with the code's modes unlocked.
+    await page.getByText('Judge Mode', { exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Create Judge Game' })).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+    const { data } = await admin.auth.admin.listUsers({ perPage: 1000 });
+    const user = data?.users.find((u) => u.email === email);
+    if (user) await admin.auth.admin.deleteUser(user.id);
+    await admin.from('promo_codes').delete().eq('code', code);
+  }
+});

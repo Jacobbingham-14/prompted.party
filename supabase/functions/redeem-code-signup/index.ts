@@ -5,15 +5,21 @@
 // { email, code }.
 //
 // Returns one of:
-//   { status: 'created' }            account made and code redeemed; the client
-//                                    then sends the normal sign-in email
+//   { status: 'created', email, tokenHash }
+//                                    account made and code redeemed; the client
+//                                    exchanges tokenHash (verifyOtp) to sign in
+//                                    immediately, with no email round trip
+//   { status: 'created' }            same, but no token could be minted; the
+//                                    client falls back to the sign-in email
 //   { status: 'existing_account' }   email already has an account; they should
 //                                    sign in and enter the code on the host screen
 //   { error } (400)                  bad input, or the code is invalid / used up
 //
-// Security: this hands out no session. The person still has to open the
-// sign-in email, so typing someone else's email can't get anyone into an
-// account. Codes are checked before any account is created, and the account
+// Security: a session is only handed out for an account this call just
+// created from a valid, unused-up code (like claim-checkout for new buyers).
+// Existing accounts never get one. Someone with a code could create an
+// account under an email that isn't theirs; it holds only what the code
+// grants. Codes are checked before any account is created, and the account
 // is deleted again if redemption fails.
 //
 // Deployed with verify_jwt = false: the caller has no account yet.
@@ -81,7 +87,20 @@ serve(async (req) => {
       return json({ error: redeemError.message }, 400)
     }
 
-    return json({ status: 'created' })
+    // Sign the new account in right away (no email round trip): mint a
+    // one-time token the browser exchanges for a session, the same way
+    // claim-checkout does for brand-new buyers. Only ever for an account
+    // this call just created, never for an existing one.
+    const { data: link, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
+      type: 'magiclink',
+      email,
+    })
+    if (linkError) {
+      console.error('redeem-code-signup generateLink error:', linkError)
+      return json({ status: 'created' })
+    }
+
+    return json({ status: 'created', email, tokenHash: link.properties.hashed_token })
   } catch (err) {
     console.error('redeem-code-signup error:', err)
     return json({ error: 'Something went wrong. Please try again.' }, 500)

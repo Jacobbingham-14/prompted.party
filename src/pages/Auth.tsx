@@ -11,7 +11,7 @@ interface AuthProps {
   onAuthSuccess?: (user: User) => void;
 }
 
-type AuthView = 'email' | 'check-email' | 'no-account';
+type AuthView = 'email' | 'check-email' | 'no-account' | 'free-access';
 
 // Survives a refresh while the host goes to fetch the email.
 const PENDING_EMAIL_KEY = 'pendingSignInEmail';
@@ -25,18 +25,22 @@ const PENDING_EMAIL_KEY = 'pendingSignInEmail';
  * from the checkout email), so an unknown email is told to buy instead.
  */
 export default function Auth({ onAuthSuccess }: AuthProps) {
-  const [view, setView] = useState<AuthView>('email');
+  const [searchParams] = useSearchParams();
+  // /auth?code=XXXX is the shareable free-access link: it opens straight
+  // into the code form with the code filled in.
+  const linkCode = (searchParams.get('code') || '').trim().toUpperCase();
+  const [view, setView] = useState<AuthView>(linkCode ? 'free-access' : 'email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
-  const [accessCode, setAccessCode] = useState('');
+  const [accessCode, setAccessCode] = useState(linkCode);
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
 
   const getRedirectPath = () => {
     const next = searchParams.get('next');
-    if (next === 'host') return '/?mode=host';
+    // Free-access link users came to host a game.
+    if (next === 'host' || linkCode) return '/?mode=host';
     return '/';
   };
 
@@ -120,6 +124,17 @@ export default function Auth({ onAuthSuccess }: AuthProps) {
         } catch { /* keep the default message */ }
         throw new Error(message);
       }
+      if (data?.tokenHash) {
+        // New account: sign in right away, no email needed.
+        const { error: signInError } = await supabase.auth.verifyOtp({
+          token_hash: data.tokenHash,
+          type: 'magiclink',
+        });
+        if (signInError) throw signInError;
+        // onAuthStateChange takes them to the host screen.
+        toast({ title: "You're in!", description: 'Judge and Voting are unlocked. Create a game to start.' });
+        return;
+      }
       if (data?.status === 'existing_account') {
         toast({
           title: 'You already have an account',
@@ -158,6 +173,51 @@ export default function Auth({ onAuthSuccess }: AuthProps) {
       setLoading(false);
     }
   };
+
+  if (view === 'free-access') {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <div className="w-full max-w-md space-y-6">
+          <div className="text-center">
+            <h1 className="text-3xl font-bold text-foreground mb-2">Free access</h1>
+            <p className="text-muted-foreground">
+              Enter any email to create your host account. It's just your username: we won't email you.
+            </p>
+          </div>
+          <form onSubmit={handleRedeemAccessCode} className="space-y-4">
+            <Input
+              type="email"
+              placeholder="Email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
+              required
+              className="h-12 text-lg"
+            />
+            <Input
+              value={accessCode}
+              onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
+              placeholder="Access code"
+              autoCapitalize="characters"
+              autoComplete="off"
+              maxLength={64}
+              required
+              className="h-12 text-lg text-center tracking-widest"
+            />
+            <Button type="submit" className="w-full h-12 text-lg" disabled={loading || !email.trim() || !accessCode.trim()}>
+              {loading ? 'Setting up...' : 'Start playing'}
+            </Button>
+          </form>
+          <button
+            onClick={() => setView('email')}
+            className="text-sm text-muted-foreground hover:text-foreground block w-full"
+          >
+            Already have an account? Sign in
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (view === 'no-account') {
     return (
