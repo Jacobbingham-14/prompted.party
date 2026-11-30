@@ -195,6 +195,34 @@ test.describe('chaos: refresh and rejoin', () => {
     await expect(p.page.getByText('DELIVERED')).toBeVisible();
   });
 
+  test('BUG-022: a player whose save fails is told and can retry', async ({ newGame }) => {
+    const game = newGame('judge');
+    await game.createRoom();
+    for (const name of ['Ava', 'Ben', 'Cy']) await game.join(name);
+    await startGame(game);
+    const judge = await judgePicksPrompt(game);
+    const p = game.players.find((s) => s !== judge)!;
+    // Make the first save of a submission fail at the network.
+    let failed = false;
+    await p.context.route('**/rest/v1/submissions*', async (route) => {
+      if (route.request().method() === 'POST' && !failed) {
+        failed = true;
+        return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' });
+      }
+      return route.fallback();
+    });
+    await game.submitImage(p);
+    await expect(p.page.getByText(/Couldn't save your image/).first()).toBeVisible();
+    await expect(p.page.getByText('DELIVERED')).toHaveCount(0);
+    // Retry with the same image.
+    await p.page.getByRole('button', { name: 'Submit', exact: true }).last().click();
+    await expect(p.page.getByText('DELIVERED')).toBeVisible();
+    const round = (await getLatestRound(game.roomId))!;
+    expect(await submissionsFor(round.id)).toHaveLength(1);
+    // The deliberate failure is logged by the app; that's expected here.
+    game.problems = game.problems.filter((x) => !(x.who === p.name && /500|boom|save your image|Submission insert|Failed to prepare/i.test(x.text)));
+  });
+
   test('a player who refreshes during prompt voting can still vote', async ({ newGame }) => {
     const game = newGame('voting');
     await game.createRoom();

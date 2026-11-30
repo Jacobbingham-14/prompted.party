@@ -4,7 +4,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { ImageGenerator } from '@/components/ImageGenerator';
 
 interface ImageSubmissionProps {
-  onSubmit: (imageUrl: string) => void;
+  /** Resolves once saved; throws if the save failed. */
+  onSubmit: (imageUrl: string) => Promise<void>;
+  /** This player already has a submission for the round (e.g. after a refresh). */
+  alreadySubmitted?: boolean;
   playersSubmitted: number;
   totalPlayers: number;
   prompt: string;
@@ -12,16 +15,18 @@ interface ImageSubmissionProps {
   hostId?: string;
 }
 
-export default function ImageSubmission({ onSubmit, playersSubmitted, totalPlayers, prompt, roomId, hostId }: ImageSubmissionProps) {
+export default function ImageSubmission({ onSubmit, alreadySubmitted = false, playersSubmitted, totalPlayers, prompt, roomId, hostId }: ImageSubmissionProps) {
   const [submitted, setSubmitted] = useState(false);
   const [showPromptDialog, setShowPromptDialog] = useState(true);
 
-  const handleGeneratorImage = (imageUrl: string) => {
-    onSubmit(imageUrl);
+  // Only show "delivered" once the save worked; a failure propagates to the
+  // generator, which shows the error and keeps the image so they can retry.
+  const handleGeneratorImage = async (imageUrl: string) => {
+    await onSubmit(imageUrl);
     setSubmitted(true);
   };
 
-  if (submitted) {
+  if (submitted || alreadySubmitted) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
         <div className="w-full max-w-md space-y-6 text-center">

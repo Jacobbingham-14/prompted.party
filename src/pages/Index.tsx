@@ -1467,29 +1467,14 @@ const Index = () => {
     }
   });
 
-  const handleImageSubmit = async (imageUrl: string) => {
-    console.log('🖼️ Starting image submission...');
-    console.log('Player ID:', playerId);
-    console.log('Round ID:', currentRound?.id);
-    console.log('Room ID:', roomId);
-    
+  // Throws on failure so the submit screen stays up and the generator shows
+  // the message (BUG-022: players used to see "delivered" when the save failed).
+  const handleImageSubmit = async (imageUrl: string): Promise<void> => {
     if (!currentRound || !roomId) {
-      toast({
-        title: "Error",
-        description: "Missing game information. Please refresh the page.",
-        variant: "destructive",
-      });
-      return;
+      throw new Error('Missing game information. Please refresh the page.');
     }
-
     if (!playerId) {
-      toast({
-        title: "Error",
-        description: "Player ID is missing. Please rejoin the game.",
-        variant: "destructive",
-      });
-      console.error('❌ Cannot submit image: playerId is undefined');
-      return;
+      throw new Error('Player ID is missing. Please rejoin the game.');
     }
 
     // imageUrl was already saved to game-images by the generate-image function.
@@ -1499,20 +1484,12 @@ const Index = () => {
       image_url: imageUrl
     });
 
-    if (insertError) {
-      toast({ 
-        title: 'Save Failed', 
-        description: 'Failed to save submission. Please try again.',
-        variant: 'destructive' 
-      });
-      console.error('Insert error:', insertError);
-      return;
+    // 23505: this player already has a submission for the round (e.g. a
+    // second tab, or a retry after a dropped response). That's a success.
+    if (insertError && insertError.code !== '23505') {
+      logErrorInDev('Submission insert', insertError);
+      throw new Error("Couldn't save your image. Please try again.");
     }
-
-    toast({
-      title: "Success",
-      description: "Image submitted successfully!",
-    });
 
     fetchSubmissions(currentRound.id);
   };
@@ -2896,6 +2873,7 @@ const Index = () => {
     return (
       <ImageSubmission
         onSubmit={handleImageSubmit}
+        alreadySubmitted={submissions.some(s => s.player_id === playerId)}
         playersSubmitted={submittedCount}
         totalPlayers={totalSubmitters}
         prompt={promptToShow}
