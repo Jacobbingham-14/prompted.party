@@ -98,16 +98,16 @@ The free tier pauses idle projects after about a week. If the tests fail to conn
 
 ## Latest run
 
-2026-11-30, `main` @ `6dfc598` + this suite: **13 passed, 16 failed** (12.3 min).
+2026-11-30, after fixes for BUG-001, 005, 023, 024, 025: **20 passed, 9 failed** (6.9 min). The run before those fixes had 13 passed and 16 failed.
 
-Every failure maps to a logged bug in [BUGS.md](BUGS.md). None are test-harness problems:
+All four full-game tests (Judge 3p×2 + end, Judge 6p, Voting 4p×2 + end, Voting 3p) now pass end to end. Every remaining failure is an open bug in [BUGS.md](BUGS.md). None are test-harness problems:
 
-| Failing test(s) | Bug |
+| Failing test | Bug |
 | --- | --- |
-| Full Judge/Voting games: "players see the round winner" | BUG-024 |
-| Full games + `BUG-023` test: players never see Game Over; React render warning | BUG-023, BUG-025 |
-| `BUG-001`, `BUG-002`, `BUG-004`, `BUG-005`, `BUG-007`, `BUG-008`, `BUG-009`, `BUG-010`, `BUG-012` | same IDs |
+| `BUG-002`, `BUG-004`: tie revotes | BUG-002, BUG-004 |
+| `BUG-007`: judge leaves during judging | BUG-007 |
+| `BUG-008`: host leaves | BUG-008 |
+| `BUG-009`, `BUG-010`: name wildcard, duplicate simultaneous join | BUG-009, BUG-010 |
+| `BUG-012`: refresh after submitting | BUG-012 |
 | emoji name on /join | BUG-026 |
 | image prompt over 500 characters | BUG-027 |
-
-Passing: room creation, joining, per-mode unlocks, 50-char name cap, emoji/max-length custom prompts, double-click Start/Submit/gavel, a player leaving mid-round, refresh during prompt voting, rejoin by name, 5 simultaneous submissions, 4 simultaneous votes. The core scoring in both modes is right: in every full game the correct winner gets exactly one point per round.
