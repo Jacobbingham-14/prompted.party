@@ -846,6 +846,23 @@ const Index = () => {
     };
   }, [isHost, gameState, currentRound?.id]);
 
+  // Room lifecycle broadcasts. Players can't read `rooms` (no account), and the
+  // DELETE of their player row when a room is ended never reaches them, so the
+  // host announces the end on this channel before deleting the room.
+  const lifecycleChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  useEffect(() => {
+    if (!roomId) return;
+    const channel = supabase
+      .channel(`room-${roomId}-lifecycle`)
+      .on('broadcast', { event: 'game-ended' }, () => setGameState('game-ended'))
+      .subscribe();
+    lifecycleChannelRef.current = channel;
+    return () => {
+      lifecycleChannelRef.current = null;
+      supabase.removeChannel(channel);
+    };
+  }, [roomId]);
+
   const fetchPlayers = async () => {
     if (!roomId) return;
     const { data } = await supabase.from('players').select('*').eq('room_id', roomId);
@@ -1737,7 +1754,15 @@ const Index = () => {
         }
       }
 
-      // Step 3: Call the database function to cascade delete all data
+      // Step 3: Tell players the game is over (they can't observe the delete).
+      // Broadcasts don't echo to the sender, so only players react.
+      try {
+        await lifecycleChannelRef.current?.send({ type: 'broadcast', event: 'game-ended', payload: {} });
+      } catch (broadcastError) {
+        logErrorInDev('Game-ended broadcast error', broadcastError);
+      }
+
+      // Step 4: Call the database function to cascade delete all data
       const { error: deleteError } = await supabase
         .rpc('delete_ended_room', {
           p_room_id: roomId,
@@ -1746,7 +1771,7 @@ const Index = () => {
 
       if (deleteError) throw deleteError;
 
-      // Step 4: Clear local state
+      // Step 5: Clear local state
       setGameState('home');
       setRoomId('');
       setPlayerId('');
